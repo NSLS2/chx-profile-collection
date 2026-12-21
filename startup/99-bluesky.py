@@ -262,63 +262,10 @@ RE.subscribe(print_scan_id())
 #RE.subscribe('stop', wh)
 
 
-#from bluesky.callbacks.core import LiveSpecFile
-#
-
-# for spec_scan in [ascan, dscan, ct]:
-    #    Route all documents to the spec callback.
-#    spec_scan.subs['all'].append(spec_cb)
-
 
 def relabel_figure(fig, new_title):
     fig.set_label(new_title)
     fig.canvas.manager.window.setWindowTitle(new_title)
-
-
-from suitcase.utils import MultiFileManager
-from suitcase.specfile import Serializer
-from event_model import RunRouter
-import event_model
-from pathlib import Path
-import suitcase.specfile
-
-# Monkey-patch module globals.
-#suitcase.spec._SCANS_WITHOUT_MOTORS.extend(['count'])
-#suitcase.spec._SCANS_WITH_MOTORS.extend(['scan', 'relative_scan'])
-#suitcase.spec._BLUESKY_PLAN_NAMES.extend(['count', 'scan', 'relative_scan'])
-#suitcase.spec._SPEC_SCAN_NAMES.extend(['count', 'scan', 'relative_scan'])
-
-#specpath = os.path.expanduser('/home/xf11id/specfiles/chx_spec_2017_06_22.spec')
-#specpath = os.path.expanduser('/home/xf11id/specfiles/chx_spec_2017_11_28.spec')
-#specpath = os.path.expanduser('/home/xf11id/specfiles/chx_spec_2018_09_17.spec')
-#specpath = os.path.expanduser('/home/xf11id/specfiles/chx_spec_2019_04_30.spec')
-#spec_cb = DocumentToSpec('/home/xf11id/specfiles/testing.spec')
-
-
-def spec_factory(name, doc):
-    spec_cb = Serializer(spec_factory.directory, file_prefix=spec_factory.file_prefix, flush=True)
-    return [spec_cb], []
-
-spec_factory.directory = '/home/xf11id/specfiles/'
-# Initialize the filename to today's date.
-import time
-#spec_factory.file_prefix = f'chx_spec_{time.strftime('%Y_%m_%d')}'
-spec_factory.file_prefix = 'chx_spec_'+time.strftime('%Y_%m_%d')
-
-
-run_router = RunRouter([spec_factory])
-
-RE.subscribe(run_router)
-
-def new_spec_file(name):
-    """
-    set new specfile name:
-    - path is fixed at /home/xf11id/specfiles/
-    - name= xyz .spec will be added automatically
-    calling sequence: new_spec_file(name='xyz')
-    """
-    spec_factory.file_prefix = name
-
 
 def reload_macro(filename):
     get_ipython().magic("%run -i ~/.ipython/profile_collection/startup/" + filename)
