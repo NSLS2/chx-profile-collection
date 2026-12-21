@@ -659,7 +659,52 @@ def calculate_direct_beam_position(detector):
         print('New direct beam coordinates for detector: %s: (%s,%s)'%(detector,xpix,ypix))
     else: raise Exception("ERROR: failed to calculate new direct beam position for detector %s"%detector)
 
-def DBPM_feedback(chan_A=True,chan_B=True,xtol=.3,ytol=.3,max_retry=3,stop_on_error=False,check_PID_loop=True,open_shutters=True,verbose=False):
+def correction_of_vertical_beamposition_by_transfocator_y(max_correction=.01,make_olog_entry=False,verbose=False):
+    """
+    helper function to use the y-position of the transfocator to move the beam position back into the stroke of the DCM pitch piezo and re-enable feedback with the DBPM
+    by LW 12/12/2026
+    """
+    if verbose:
+        print('Going to try to align the beam in the vertical back on the DBPM by moving the transfocator')
+    xbpm.feedback_enable.y.set(0) # switch off feedback in y-direction
+    RE(sleep(2))
+    xbpm.chB_level_SP.set(5) # make sure the piezo is in the middle of its stroke
+    RE(sleep(2))
+    RE(dscan([xbpm],tran.y,-.01,.01,21),Measurement='automatic transfocator alignment to get beam back on the DBPM')
+    h=db[-1]
+    dat=h.table()
+    tran_y = np.array(dat['tran_y'])
+    xbpm_y = np.array(dat['xbpm_y'])
+    
+    current_gain = np.array(dat['xbpm_gain_stage_gain'])[0]
+    current_cutoff = np.array(dat['xbpm_feedback_cutoff'])[0]
+    xbpm_gain_dict={0:1,1:10,2:100,3:1,4:3}
+    # minimum reliable current:
+    cutoff_current = -4*xbpm_gain_dict[current_gain]*current_cutoff/100
+    good_data = np.array(dat['xbpm_sum_current']) < cutoff_current
+    
+    current_tran_y = np.mean(tran_y)
+    if sum(good_data)>3:
+        p = np.polyfit(tran_y[good_data],xbpm_y[good_data],1)
+        new_tran_y = -p[1]/p[0]
+        if np.abs(new_tran_y-current_tran_y) <= max_correction:
+            message = "moving transfocator.y from %s to %s"%(current_tran_y,new_tran_y)
+            message_color='green'
+            RE(mv(tran.y,new_tran_y))
+        else:
+            message  = 'ERROR: moving transfocator.y from %s to %s would exceed maximum allowable correction of 10um!'%(current_tran_y,new_tran_y)
+            message_color = 'red'
+    else:
+        message = 'ERROR: not enough datapoints with enough current on the DBPM to reliably determine new transfocator.y position!'
+        message_color = 'red'
+    if verbose:
+        print(colored(message,message_color))
+    if make_olog_entry:
+        olog_entry("DBPM feedback seemed to require correction of X-ray beam y-position with transfocator.y\nattempted correction: %s"%message)
+    xbpm.feedback_enable.y.set(1) # switch off feedback in y-direction # try to switch feedback back on, regardless of whether we were able to make a correction: don't want to make it worse...
+
+
+def DBPM_feedback(chan_A=True,chan_B=True,xtol=.3,ytol=.3,max_retry=3,stop_on_error=False,check_PID_loop=True,open_shutters=True,verbose=False,try_vertical_correction=False,max_correction=.01,make_olog_entry=False):
     """
     Macro engages feedback on DBPM.It will try several times to get the beam position to the nominal position if necessary.
     DBPM_feedback(chan_A=True,chan_B=True,max_retry=2,stop_on_error=False,verbose=False)
@@ -671,6 +716,10 @@ def DBPM_feedback(chan_A=True,chan_B=True,xtol=.3,ytol=.3,max_retry=3,stop_on_er
     check_PID_loop: check wether PID loop on siepa3p ioc is running or if it needs to be restarted
     by LW 09/13/2023
     11/30/2023 fixed 2 bugs: 1) switch off DBPM chA before checking that PID loop is running; 2) IF NOT checking pid loop, assume pid_loop_running = True
+    12/12/2026 added option to try correcting the vertical beam position (frequenty topping out the stroke of the DCM pitch piezo) by a small vertical motion of the transfocator ->
+    try_vertical_correction: default=False, if True: switch off y-feedback, set piezo to mid-of-travel, scan tran.y and find new position that gives xbpm.x=0 (if required correction is <= max_correction); switch feedback back on
+    max_correction [mm]: maximum allowable correction of transfocator y-position
+    make_olog_entry: default=False, if True: make an olog entry when attempting vertical correction with transfocator
     """
     pid_loop_running = True;pid_loop_check = 'not checked'
     if check_PID_loop:
@@ -699,7 +748,7 @@ def DBPM_feedback(chan_A=True,chan_B=True,xtol=.3,ytol=.3,max_retry=3,stop_on_er
         caput('XF:11IDA-OP{Mir:HDM-Ax:P}PID-SP',hdm_SP)
     else:
         if verbose: print('NOT going to check if PID loop on sydor ioc is running...')
-    
+        
     # check if beam is on DBPM
     feedback_possible = False
     if caget('XF:11ID-CT{Peltier:1}bi10'): #at least one shutter before the DBPM is closed
@@ -751,6 +800,28 @@ def DBPM_feedback(chan_A=True,chan_B=True,xtol=.3,ytol=.3,max_retry=3,stop_on_er
                 except: pass
         if len(pos_list) == 0 and bpm2_feedback_selector_a.get() and bpm2_feedback_selector_b.get():
             in_position = True
+    if not in_position and 'b' in pos_list and try_vertical_correction:
+        print("Vertical position is still off -> going to try vertical correction with transfocator.y!")
+        correction_of_vertical_beamposition_by_transfocator_y(max_correction=max_correction,make_olog_entry=make_olog_entry,verbose=verbose)
+        xbpm.feedback_enable.x.set(1) # for good measure and in case we accidentially killed it by moving the beam during the scan with tran.y
+        # now need to check whether beam is in position
+        in_position = False; pos_list =['a','b'] ;pos_a = [];pos_b=[]
+        for i in range(10):
+            pos_a.append(caget('XF:11IDB-BI{XBPM:02}Pos:X-I'))
+            pos_b.append(caget('XF:11IDB-BI{XBPM:02}Pos:Y-I'));RE(sleep(.2))
+        pos_a_ = np.nanmean(pos_a);pos_b_ = np.nanmean(pos_b)
+        if np.abs(pos_a_-a_SP)<xtol:
+            try:
+                pos_list.remove('a')
+            except: pass
+        if np.abs(pos_b_-b_SP)<ytol:
+            try:
+                pos_list.remove('b')
+            except: pass
+        if len(pos_list) == 0 and bpm2_feedback_selector_a.get() and bpm2_feedback_selector_b.get():
+            in_position = True
+        #print('pos_list: %s'%(pos_list,))
+        #print([str(bpm2_feedback_selector_a.get()),str(bpm2_feedback_selector_b.get())])
     # conclusion:
     if in_position and verbose: print(colored('DBPM successfully engaged, beam in position within xtol= %s & ytol= %s'%(xtol,ytol),'green'))
     elif not in_position and verbose and (not stop_on_error):
@@ -2032,7 +2103,7 @@ def dbpm_offsets(shutter='auto',fixed_offset=0):
         print('                Successfully calibrated the diamond BPM offsets!')
         if shutter == 'auto' and foe_sh_sts == 1:
             print('Reopening FOE shutter!')
-            foe_shutter.open()                                  
+            foe_sh.open()                                  
     else:
         print('              Calibration of diamond BPM has been aborted!')
 

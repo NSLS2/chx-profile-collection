@@ -7,16 +7,26 @@ class XBpmFeedbackEnable(Device):
     def on(self):
         fb_x_val = self.x.set(1)
         fb_y_val = self.y.set(1) 
-        print('Turning XBPM feedback on. \nYou are trusting that the control loop engaged.')
-        print('\tTurn off: RE( bps.wait( xbpm.feedback_enable.off() ) )')
+        #print('Turning XBPM feedback on. \nYou are trusting that the control loop engaged.')
+        #print('\tTurn off: RE( bps.wait( xbpm.feedback_enable.off() ) )')
         return fb_x_val & fb_y_val
 
     def off(self):
         fb_x_val = self.x.set(0)
-        fb_y_val =  self.y.set(0) 
-        print('Turning XBPM feedback off.')
-        print('\tTurn on: RE( bps.wait( xbpm.feedback_enable.on() ) )')
+        fb_y_val =  self.y.set(0)
+        #print('Turning XBPM feedback off.')
+        #print('\tTurn on: RE( bps.wait( xbpm.feedback_enable.on() ) )')
         return fb_x_val & fb_y_val
+
+class XBpmGainStage(Device):
+    gain = Cpt(EpicsSignal,'Gain:Level-SP')
+     
+    def set_gain(self,value):
+          gain_level = self.gain.set(value)
+
+    def get_gain(self):
+         gain_level = self.gain.get()
+        
 
 class XBpm(Device):
     x = Cpt(EpicsSignalRO, 'Pos:X-I')
@@ -25,11 +35,18 @@ class XBpm(Device):
     b = Cpt(EpicsSignalRO, 'Ampl:BCurrAvg-I')
     c = Cpt(EpicsSignalRO, 'Ampl:CCurrAvg-I')
     d = Cpt(EpicsSignalRO, 'Ampl:DCurrAvg-I')
+    sum_current = Cpt(EpicsSignalRO, 'Ampl:CurrTotal-I')
+    chA_level = Cpt(EpicsSignalRO, 'CtrlDAC:ALevel-I')
+    chB_level = Cpt(EpicsSignalRO, 'CtrlDAC:BLevel-I')
+    chA_level_SP = Cpt(EpicsSignal, 'CtrlDAC:ALevel-SP')
+    chB_level_SP = Cpt(EpicsSignal, 'CtrlDAC:BLevel-SP')
+    feedback_cutoff = Cpt(EpicsSignalRO, 'Fdbk:AutoDisableLevel-SP')
     
     feedback_enable = Cpt(XBpmFeedbackEnable, '')
+    gain_stage = Cpt(XBpmGainStage, '')
 
-    read_attrs = ['x', 'y', 'a', 'b', 'c', 'd']
-    configuration_attrs = ['feedback_enable.x', 'feedback_enable.y']    
+    read_attrs = ['x', 'y', 'a', 'b', 'c', 'd','sum_current']
+    configuration_attrs = ['feedback_enable.x', 'feedback_enable.y', 'gain_stage.gain', 'chA_level', 'chA_level', 'chA_level_SP', 'chB_level_SP' 'feedback_cutoff']    
     #TODO add to baseline in future the eanble status.
 
 class Elm(Device):
